@@ -46,6 +46,18 @@ const EXACT_MAP = Object.freeze({
   'New Conversation': '新建对话',
   '+ New Conversation': '+ 新建对话',
   'Automations': '自动化',
+  'Create with Prompt': '通过提示词创建',
+  '+ New': '+ 新建',
+  'New': '新建',
+  "Connect an account so the agent can run automations while you're offline.": '连接账号后，智能体即可在你离线时继续运行自动化任务。',
+  'Set up or change a remote automation in chat': '在对话中设置或修改远程自动化',
+  'Describe what should run and when — the agent will ask any follow-up questions and configure the schedule for you.': '描述需要运行的任务和时间——智能体会向你确认细节并自动配置计划任务。',
+  'Set up in chat': '在对话中设置',
+  'No automations yet': '暂无自动化任务',
+  "Run a prompt on a schedule, like a morning summary of yesterday's changes. Runs show up here.": '按计划自动运行提示词（例如每天早晨总结昨天的变更），运行记录会显示在这里。',
+  'Hide snow': '隐藏飘雪',
+  'Show snow': '显示飘雪',
+  'Show Less': '收起',
   'Scheduled Tasks': '定时任务',
   'Customizations': '自定义',
   'Projects': '项目',
@@ -66,12 +78,15 @@ const EXACT_MAP = Object.freeze({
   'Built-in': '内置',
 
   // Settings 左侧分类导航
+  'Search settings': '搜索设置',
+  'Search settings...': '搜索设置...',
   'General': '常规',
   'Application': '应用程序',
   'Appearance': '外观',
   'Shortcuts': '快捷键',
   'Notifications': '通知',
   'Models': '模型',
+  'Environment': '环境',
   'Browser': '浏览器',
   'Permissions': '权限',
   'Sandbox': '沙盒',
@@ -187,6 +202,10 @@ const EXACT_MAP = Object.freeze({
   'Accessibility': '无障碍',
   'Screen reader mode': '屏幕阅读器模式',
   'Optimize the interface and terminal output for screen readers.': '针对屏幕阅读器优化界面和终端输出。',
+  'Seasonal touches': '节日装饰',
+  'Small holiday details through Jan 1': '持续至 1 月 1 日的节日小装饰',
+  'Context and quota indicator': '上下文与配额指示器',
+  'Show how full the context window is next to the send button. Click it for a breakdown and to see your model quota.': '在发送按钮旁显示上下文窗口占用率，点击可查看详情与模型配额。',
 
   // Settings -> Shortcuts 页
   'Keyboard shortcuts for quick navigation and control.': '用于快速导航和控制的键盘快捷键。',
@@ -294,6 +313,13 @@ const EXACT_MAP = Object.freeze({
   'Plan': '订阅方案',
   'Your Plan:': '当前方案：',
   'Upgrade': '升级',
+  'Upgrade to AI Ultra': '升级到 AI Ultra',
+  'API Keys': 'API 密钥',
+  'your Google AI Studio key': '你的 Google AI Studio 密钥',
+  'to use Gemini models at API pricing for chats on this computer.': '即可按 API 计费在本机对话中使用 Gemini 模型。',
+  'Add your Google AI Studio key to use Gemini models at API pricing for chats on this computer.': '添加你的 Google AI Studio 密钥，即可按 API 计费在本机对话中使用 Gemini 模型。',
+  'Gemini API Key': 'Gemini API 密钥',
+  'Enter API key': '输入 API 密钥',
   'Model Credits': '模型积分',
   'Enable AI Credit Overages': '启用 AI 积分超额使用',
   "When toggled on, Antigravity will use your AI credits to fulfill model requests once you're out of model quota. Antigravity will always use your model quota first before using AI credits.": '开启后，当模型配额用尽时，Antigravity 将使用你的 AI 积分来满足模型请求。系统始终优先消耗模型配额，再使用 AI 积分。',
@@ -309,6 +335,19 @@ const EXACT_MAP = Object.freeze({
   'Five Hour Limit Remaining': '5 小时剩余额度',
   "You haven't used any of your weekly limit yet.": '你尚未消耗每周配额。',
   "You haven't used any of your 5-hour limit yet.": '你尚未消耗 5 小时配额。',
+
+  // Settings -> Environment 页（2.38 新增）
+  'Configure global network secrets and environment variables for your remote environments.': '配置远程环境的全局网络密钥与环境变量。',
+  'Network secrets': '网络密钥',
+  '+ Add secret': '+ 添加密钥',
+  'Add secret': '添加密钥',
+  'Never exposed inside your environment. Injected by the proxy only on requests to allowed hosts.': '永远不会直接暴露在你的环境中，仅在请求允许的主机时由代理自动注入。',
+  'No global network secrets saved yet.': '尚未保存任何全局网络密钥。',
+  'Environment variables': '环境变量',
+  '+ Add variable': '+ 添加变量',
+  'Add variable': '添加变量',
+  'Available directly inside your environment. Code running in the environment can read these values.': '可在你的环境中直接使用，运行在环境中的代码可以直接读取这些值。',
+  'No global environment variables saved yet.': '尚未保存任何全局环境变量。',
 
   // Settings -> Browser 页
   'Configure built-in browser, link opening, and browser subagent preferences.': '配置内置浏览器、链接打开方式和浏览器子智能体偏好。',
@@ -553,6 +592,18 @@ const REGEX_RULES = Object.freeze([
   Object.freeze({
     pattern: /^You can upgrade to a (.+?) plan to receive higher rate limits\.$/,
     replace: '你可以升级到 $1 方案以获得更高的速率限制。',
+  }),
+  Object.freeze({
+    pattern: /^Show\s+(\d+)\s+More$/i,
+    replace: '显示更多 $1 项',
+  }),
+  Object.freeze({
+    pattern: /^Small holiday details through (.+)$/i,
+    replace: '持续至 $1 的节日小装饰',
+  }),
+  Object.freeze({
+    pattern: /^Upgrade to (.+)$/i,
+    replace: '升级到 $1',
   }),
   Object.freeze({
     pattern: /^You have used some of your weekly limit, it will fully refresh in (\d+)\s+days?,\s+(\d+)\s+hours?\.$/,

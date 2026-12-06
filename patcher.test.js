@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const vm = require('vm');
+const { PassThrough } = require('stream');
 const { spawnSync } = require('child_process');
 
 const { computeIntegrity, parseAsarHeader, readAsarFile, rewriteAsar } = require('./asarCodec');
@@ -23,12 +24,15 @@ const {
   parseRegistryInstallPaths,
   locateAntigravityApp,
   launchAntigravity,
+  terminateAntigravity,
 } = require('./appLocator');
 const {
   DEFAULT_ASAR_PATH,
   BACKUP_SUFFIX,
   PATCH_MARKER_START,
   PATCH_MARKER_END,
+  APP_RUNNING_ERROR_CODE,
+  formatError,
   resolveTargetAsarPath,
   buildPatchedPreload,
   buildPatchedTray,
@@ -38,6 +42,7 @@ const {
   getPatchStatus,
   installPatch,
   restorePatch,
+  runInteractiveMenu,
 } = require('./patcher');
 
 /**
@@ -322,9 +327,9 @@ test('回归测试：manage.bat 必须为纯 ASCII + CRLF 且在真实 cmd.exe �
   const bareLf = rawText.replace(/\r\n/g, '').includes('\n');
   assert.equal(bareLf, false, 'manage.bat 必须全部使用 CRLF 换行');
 
-  // 3. 在真实 cmd.exe 中依次输入 3（查看状态）和 0（退出），验证零报错且输出完整中文
+  // 3. 在真实 cmd.exe 中依次输入 3（查看状态）、回车返回主菜单、0（退出），验证零报错且输出完整中文
   const res = spawnSync('cmd.exe', ['/d', '/c', batPath], {
-    input: '3\r\n0\r\n',
+    input: '3\r\n\r\n0\r\n',
     encoding: 'utf8',
     timeout: 8000,
   });
@@ -800,6 +805,201 @@ test('回归测试：工具权限、权限预设下拉说明、外观高级设�
   assert.equal(translateString('files'), null);
   assert.equal(translateString('terminal'), null);
   assert.equal(translateString('remote'), null);
+});
+
+test('Antigravity 2.38 新增界面词条、动态正则与 API Keys 三段 DOM 拆分验证', () => {
+  const entries238 = [
+    ['Hide snow', '隐藏飘雪'],
+    ['Show snow', '显示飘雪'],
+    ['Show Less', '收起'],
+    ['Create with Prompt', '通过提示词创建'],
+    ['+ New', '+ 新建'],
+    ['New', '新建'],
+    ["Connect an account so the agent can run automations while you're offline.", '连接账号后，智能体即可在你离线时继续运行自动化任务。'],
+    ['Set up or change a remote automation in chat', '在对话中设置或修改远程自动化'],
+    ['Describe what should run and when — the agent will ask any follow-up questions and configure the schedule for you.', '描述需要运行的任务和时间——智能体会向你确认细节并自动配置计划任务。'],
+    ['Set up in chat', '在对话中设置'],
+    ['No automations yet', '暂无自动化任务'],
+    ["Run a prompt on a schedule, like a morning summary of yesterday's changes. Runs show up here.", '按计划自动运行提示词（例如每天早晨总结昨天的变更），运行记录会显示在这里。'],
+    ['Search settings', '搜索设置'],
+    ['Search settings...', '搜索设置...'],
+    ['Environment', '环境'],
+    ['Seasonal touches', '节日装饰'],
+    ['Small holiday details through Jan 1', '持续至 1 月 1 日的节日小装饰'],
+    ['Context and quota indicator', '上下文与配额指示器'],
+    ['Show how full the context window is next to the send button. Click it for a breakdown and to see your model quota.', '在发送按钮旁显示上下文窗口占用率，点击可查看详情与模型配额。'],
+    ['Upgrade to AI Ultra', '升级到 AI Ultra'],
+    ['API Keys', 'API 密钥'],
+    ['Gemini API Key', 'Gemini API 密钥'],
+    ['Enter API key', '输入 API 密钥'],
+    ['Configure global network secrets and environment variables for your remote environments.', '配置远程环境的全局网络密钥与环境变量。'],
+    ['Network secrets', '网络密钥'],
+    ['+ Add secret', '+ 添加密钥'],
+    ['Add secret', '添加密钥'],
+    ['Never exposed inside your environment. Injected by the proxy only on requests to allowed hosts.', '永远不会直接暴露在你的环境中，仅在请求允许的主机时由代理自动注入。'],
+    ['No global network secrets saved yet.', '尚未保存任何全局网络密钥。'],
+    ['Environment variables', '环境变量'],
+    ['+ Add variable', '+ 添加变量'],
+    ['Add variable', '添加变量'],
+    ['Available directly inside your environment. Code running in the environment can read these values.', '可在你的环境中直接使用，运行在环境中的代码可以直接读取这些值。'],
+    ['No global environment variables saved yet.', '尚未保存任何全局环境变量。'],
+  ];
+  for (const [en, zh] of entries238) {
+    assert.equal(translateString(en), zh);
+  }
+
+  // 动态正则规则
+  assert.equal(translateString('Show 3 More'), '显示更多 3 项');
+  assert.equal(translateString('Small holiday details through Dec 31'), '持续至 Dec 31 的节日小装饰');
+  assert.equal(translateString('Upgrade to AI Pro'), '升级到 AI Pro');
+
+  // API Keys 三段拆分 DOM 结构：Add + <a>your Google AI Studio key</a> + 后续说明
+  const prefixText = createMockText('Add ');
+  const linkText = createMockText('your Google AI Studio key');
+  const suffixText = createMockText(' to use Gemini models at API pricing for chats on this computer.');
+  const apiRow = createMockElement('div', {
+    children: [prefixText, createMockElement('a', { children: [linkText] }), suffixText],
+  });
+  translateSubtree(apiRow);
+  assert.equal(prefixText.nodeValue, '添加 ');
+  assert.equal(linkText.nodeValue, '你的 Google AI Studio 密钥');
+  assert.equal(suffixText.nodeValue, ' 即可按 API 计费在本机对话中使用 Gemini 模型。');
+
+  // 单词小写防误翻边界
+  assert.equal(translateString('new'), null);
+  assert.equal(translateString('environment'), null);
+});
+
+test('terminateAntigravity 进程关闭与交互式菜单红字报错、回车暂停及强杀重试', async () => {
+  // 1. terminateAntigravity 调用 taskkill 并轮询等待退出
+  let taskkillCall = null;
+  let pollChecks = 0;
+  const termRes = terminateAntigravity({
+    execFn: (file, args) => {
+      taskkillCall = { file, args };
+      return '';
+    },
+    isRunningFn: () => {
+      pollChecks += 1;
+      return pollChecks < 2;
+    },
+    sleepFn: () => {},
+  });
+  assert.equal(termRes.terminated, true);
+  assert.equal(taskkillCall.file, 'taskkill');
+  assert.deepEqual(taskkillCall.args, ['/F', '/IM', 'Antigravity.exe', '/T']);
+  assert.equal(pollChecks, 2);
+
+  // 超时未退出时明确报错
+  assert.throws(
+    () =>
+      terminateAntigravity({
+        execFn: () => '',
+        isRunningFn: () => true,
+        sleepFn: () => {},
+        maxAttempts: 2,
+      }),
+    /仍在运行/
+  );
+
+  // 辅助函数：运行内存交互菜单流并收集完整输出
+  async function runMenuWithInputs(inputs, opts) {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let collected = '';
+    output.on('data', (chunk) => {
+      collected += chunk.toString('utf8');
+    });
+    const done = runInteractiveMenu('mock.asar', { input, output, ...opts });
+    for (const line of inputs) {
+      input.write(`${line}\n`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await done;
+    return collected;
+  }
+
+  // 场景 1：进程占用报错 -> 拒绝强杀(n) -> 回车返回 -> 退出(0)
+  let terminateCalled1 = false;
+  const out1 = await runMenuWithInputs(['1', 'n', '', '0'], {
+    executeFn: () => {
+      const err = new Error('检测到 Antigravity.exe 正在运行！');
+      err.code = APP_RUNNING_ERROR_CODE;
+      throw err;
+    },
+    terminateFn: () => {
+      terminateCalled1 = true;
+    },
+  });
+  assert.equal(terminateCalled1, false);
+  assert.ok(out1.includes('\x1b[91m[错误] 检测到 Antigravity.exe 正在运行！\x1b[0m'));
+  assert.ok(out1.includes('是否强制关闭正在运行的 Antigravity.exe 并继续？'));
+  assert.ok(out1.includes('已取消操作。'));
+  assert.ok(out1.includes('按回车键返回主菜单...'));
+
+  // 场景 2：进程占用报错 -> 确认强杀(y) -> 自动终止进程并重试成功 -> 回车确认启动 -> 回车返回 -> 退出(0)
+  let terminateCalled2 = false;
+  let launchCalled2 = 0;
+  let attempts = 0;
+  const out2 = await runMenuWithInputs(['1', 'y', '', '', '0'], {
+    executeFn: (_cmd, _asar, cliOpts) => {
+      attempts += 1;
+      if (attempts === 1) {
+        const err = new Error('检测到 Antigravity.exe 正在运行！');
+        err.code = APP_RUNNING_ERROR_CODE;
+        throw err;
+      }
+      assert.equal(cliOpts.noLaunch, true);
+      cliOpts.logFn('RETRY_INSTALL_OK');
+      return { asarPath: 'mock.asar' };
+    },
+    terminateFn: () => {
+      terminateCalled2 = true;
+      return { terminated: true };
+    },
+    launchFn: (target) => {
+      launchCalled2 += 1;
+      return { exePath: `launched:${target}` };
+    },
+  });
+  assert.equal(terminateCalled2, true);
+  assert.equal(attempts, 2);
+  assert.equal(launchCalled2, 1);
+  assert.ok(out2.includes('正在结束 Antigravity.exe...'));
+  assert.ok(out2.includes('RETRY_INSTALL_OK'));
+  assert.ok(out2.includes('是否立即启动 Antigravity？'));
+  assert.ok(out2.includes('已启动软件: launched:mock.asar'));
+  assert.ok(out2.includes('按回车键返回主菜单...'));
+
+  // 场景 3：普通报错后应等待回车才重打主菜单，不立刻刷屏
+  const out3 = await runMenuWithInputs(['1', '', '0'], {
+    executeFn: () => {
+      throw new Error('磁盘空间不足');
+    },
+  });
+  const errIdx = out3.indexOf(formatError('磁盘空间不足'));
+  const pauseIdx = out3.indexOf('按回车键返回主菜单...', errIdx);
+  const secondBannerIdx = out3.indexOf('Antigravity 2.0 简体中文汉化补丁管理工具', errIdx);
+  assert.notEqual(errIdx, -1);
+  assert.notEqual(pauseIdx, -1);
+  assert.ok(secondBannerIdx > pauseIdx, '报错后必须等待回车暂停，不能直接刷出第二遍主菜单');
+
+  // 场景 4：安装成功后输入 n 暂不启动 -> 回车返回 -> 退出(0)
+  let launchCalled4 = 0;
+  const out4 = await runMenuWithInputs(['1', 'n', '', '0'], {
+    executeFn: (_cmd, _asar, cliOpts) => {
+      cliOpts.logFn('INSTALL_OK');
+      return { asarPath: 'mock.asar' };
+    },
+    launchFn: () => {
+      launchCalled4 += 1;
+      return { exePath: 'should-not-run' };
+    },
+  });
+  assert.equal(launchCalled4, 0);
+  assert.ok(out4.includes('是否立即启动 Antigravity？'));
+  assert.ok(out4.includes('暂不启动。'));
+  assert.ok(out4.includes('按回车键返回主菜单...'));
 });
 
 

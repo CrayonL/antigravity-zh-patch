@@ -17,6 +17,9 @@ const TARGET_PKG_NAME = 'antigravity';
 const ASAR_SUBPATH = path.join('resources', 'app.asar');
 const PKG_REL_PATH = 'package.json';
 const QUERY_TIMEOUT_MS = 5000;
+const KILL_TIMEOUT_MS = 5000;
+const EXIT_POLL_INTERVAL_MS = 200;
+const EXIT_WAIT_MAX_ATTEMPTS = 25;
 
 // Windows 注册表卸载项根路径（依次覆盖当前用户、本机 64 位与 32 位）
 const UNINSTALL_REG_KEYS = Object.freeze([
@@ -288,6 +291,44 @@ function launchAntigravity(asarPath, options = {}) {
   return { exePath, pid: child.pid };
 }
 
+/**
+ * 基于 SharedArrayBuffer 执行短时同步等待，避免轮询进程退出时忙等。
+ * @param {number} ms 等待毫秒数
+ */
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * 强制结束正在运行的 Antigravity.exe 进程树，并轮询等待文件锁释放。
+ * @param {object} [options] 可注入测试选项（execFn / isRunningFn / sleepFn / maxAttempts）
+ * @returns {{ terminated: boolean }}
+ */
+function terminateAntigravity(options = {}) {
+  const execFn = options.execFn || execFileSync;
+  if (process.platform !== 'win32' && !options.execFn) {
+    return { terminated: false };
+  }
+  execFn('taskkill', ['/F', '/IM', TARGET_EXE_NAME, '/T'], {
+    encoding: 'utf8',
+    timeout: KILL_TIMEOUT_MS,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const isRunningFn = options.isRunningFn;
+  if (typeof isRunningFn !== 'function') {
+    return { terminated: true };
+  }
+  const sleepFn = options.sleepFn || sleepMs;
+  const maxAttempts = options.maxAttempts ?? EXIT_WAIT_MAX_ATTEMPTS;
+  for (let i = 0; i < maxAttempts; i += 1) {
+    if (!isRunningFn()) {
+      return { terminated: true };
+    }
+    sleepFn(EXIT_POLL_INTERVAL_MS);
+  }
+  throw new Error(`已发送结束进程指令，但 ${TARGET_EXE_NAME} 仍在运行，请手动退出后重试。`);
+}
+
 module.exports = Object.freeze({
   TARGET_EXE_NAME,
   resolveExecutablePath,
@@ -297,4 +338,5 @@ module.exports = Object.freeze({
   buildStandardCandidates,
   locateAntigravityApp,
   launchAntigravity,
+  terminateAntigravity,
 });
